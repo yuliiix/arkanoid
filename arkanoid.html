@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Arkanoid — Yuli Ittah</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #0d1f3c;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      font-family: sans-serif;
+      color: #fff;
+    }
+    h1 {
+      font-size: 18px;
+      font-weight: 500;
+      letter-spacing: 4px;
+      margin-bottom: 16px;
+      color: #EF9F27;
+      text-transform: uppercase;
+    }
+    canvas {
+      border: 2px solid #378ADD;
+      border-radius: 6px;
+      display: block;
+    }
+    .controls {
+      margin-top: 14px;
+      display: flex;
+      gap: 20px;
+      font-size: 13px;
+      color: #aaa;
+    }
+    kbd {
+      background: #1a3a6b;
+      border: 1px solid #378ADD;
+      border-radius: 4px;
+      padding: 2px 7px;
+      font-size: 12px;
+      color: #fff;
+    }
+  </style>
+</head>
+<body>
+
+<h1>Arkanoid</h1>
+<canvas id="gameCanvas" width="800" height="600"></canvas>
+<div class="controls">
+  <span><kbd>←</kbd> <kbd>→</kbd> הזז את המחבט</span>
+  <span><kbd>Space</kbd> התחל / השהה</span>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+const W = 800, H = 600;
+const WALL = 25;
+const BLOCK_W = 50, BLOCK_H = 20;
+const NUM_ROWS = 6, MAX_BLOCKS = 12;
+const BLOCKS_START_Y = 100;
+const PADDLE_W = 100, PADDLE_H = 15;
+const PADDLE_Y = 565;
+const PADDLE_SPEED = 7;
+const BALL_R = 5;
+const BALL_SPEED = 5;
+const LEFT_BOUNDARY = 25;
+const RIGHT_BOUNDARY = 775;
+
+const ROW_COLORS = ['#888780', '#E24B4A', '#EF9F27', '#378ADD', '#D4537E', '#639922'];
+
+function fromAngleAndSpeed(angle, speed) {
+  const r = angle * Math.PI / 180;
+  return { dx: speed * Math.sin(r), dy: -speed * Math.cos(r) };
+}
+
+let keys = {};
+let gameState = 'start';
+let blocks = [], balls = [], paddle = {}, score = 0;
+
+function initGame() {
+  score = 0;
+  blocks = [];
+  for (let row = 0; row < NUM_ROWS; row++) {
+    const num = MAX_BLOCKS - row;
+    const startX = W - WALL - num * BLOCK_W;
+    for (let col = 0; col < num; col++) {
+      blocks.push({
+        x: startX + col * BLOCK_W,
+        y: BLOCKS_START_Y + row * BLOCK_H,
+        w: BLOCK_W, h: BLOCK_H,
+        color: ROW_COLORS[row],
+        alive: true
+      });
+    }
+  }
+  paddle = { x: 350, y: PADDLE_Y, w: PADDLE_W, h: PADDLE_H };
+  balls = [
+    { x: 400, y: 500, r: BALL_R, ...fromAngleAndSpeed(45, BALL_SPEED) },
+    { x: 200, y: 300, r: BALL_R, ...fromAngleAndSpeed(135, BALL_SPEED) }
+  ];
+}
+
+function movePaddle() {
+  if (keys['ArrowLeft']) {
+    paddle.x -= PADDLE_SPEED;
+    if (paddle.x + paddle.w <= LEFT_BOUNDARY) paddle.x = RIGHT_BOUNDARY - paddle.w;
+  }
+  if (keys['ArrowRight']) {
+    paddle.x += PADDLE_SPEED;
+    if (paddle.x >= RIGHT_BOUNDARY) paddle.x = LEFT_BOUNDARY;
+  }
+}
+
+function hitPaddle(ball, vel) {
+  const NUM_REGIONS = 5;
+  const sectionW = paddle.w / NUM_REGIONS;
+  const dist = ball.x - paddle.x;
+  let region = Math.floor(dist / sectionW) + 1;
+  region = Math.max(1, Math.min(5, region));
+  const speed = Math.sqrt(vel.dx * vel.dx + vel.dy * vel.dy);
+  const angles = { 1: 300, 2: 330, 4: 30, 5: 60 };
+  if (region === 3) return { dx: vel.dx, dy: -Math.abs(vel.dy) };
+  return fromAngleAndSpeed(angles[region], speed);
+}
+
+function moveBalls() {
+  balls.forEach(ball => {
+    ball.x += ball.dx;
+    ball.y += ball.dy;
+
+    if (ball.x - ball.r <= WALL)       { ball.x = WALL + ball.r;         ball.dx =  Math.abs(ball.dx); }
+    if (ball.x + ball.r >= W - WALL)   { ball.x = W - WALL - ball.r;     ball.dx = -Math.abs(ball.dx); }
+    if (ball.y - ball.r <= WALL)       { ball.y = WALL + ball.r;         ball.dy =  Math.abs(ball.dy); }
+    if (ball.y + ball.r >= H - 20)     { ball.y = H - 20 - ball.r;       ball.dy = -Math.abs(ball.dy); }
+
+    if (ball.dy > 0 &&
+        ball.x >= paddle.x && ball.x <= paddle.x + paddle.w &&
+        ball.y + ball.r >= paddle.y && ball.y - ball.r <= paddle.y + paddle.h) {
+      const v = hitPaddle(ball, { dx: ball.dx, dy: ball.dy });
+      ball.dx = v.dx; ball.dy = v.dy;
+      ball.y = paddle.y - ball.r;
+    }
+
+    for (let b of blocks) {
+      if (!b.alive) continue;
+      if (ball.x + ball.r > b.x && ball.x - ball.r < b.x + b.w &&
+          ball.y + ball.r > b.y && ball.y - ball.r < b.y + b.h) {
+        b.alive = false;
+        score++;
+        const oL = (ball.x + ball.r) - b.x;
+        const oR = (b.x + b.w) - (ball.x - ball.r);
+        const oT = (ball.y + ball.r) - b.y;
+        const oB = (b.y + b.h) - (ball.y - ball.r);
+        const min = Math.min(oL, oR, oT, oB);
+        if (min === oT || min === oB) ball.dy = -ball.dy;
+        else ball.dx = -ball.dx;
+        break;
+      }
+    }
+  });
+}
+
+function draw() {
+  ctx.fillStyle = '#1a3a6b';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = '#888780';
+  ctx.fillRect(0, 0, WALL, H);
+  ctx.fillRect(W - WALL, 0, WALL, H);
+  ctx.fillRect(WALL, 0, W - WALL * 2, WALL);
+  ctx.fillRect(0, 580, W, 20);
+
+  for (let b of blocks) {
+    if (!b.alive) continue;
+    ctx.fillStyle = b.color;
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 0.5;
+    ctx.strokeRect(b.x, b.y, b.w, b.h);
+  }
+
+  ctx.fillStyle = '#EF9F27';
+  ctx.fillRect(paddle.x, paddle.y, paddle.w, paddle.h);
+
+  ctx.fillStyle = '#fff';
+  for (let ball of balls) {
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = '#fff';
+  ctx.font = '500 14px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('Score: ' + score, WALL + 8, 17);
+  const alive = blocks.filter(b => b.alive).length;
+  ctx.textAlign = 'right';
+  ctx.fillText('Blocks: ' + alive, W - WALL - 8, 17);
+
+  if (gameState === 'start') {
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#EF9F27';
+    ctx.font = '500 36px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('ARKANOID', W / 2, H / 2 - 30);
+    ctx.fillStyle = '#fff';
+    ctx.font = '16px sans-serif';
+    ctx.fillText('לחץ Space כדי להתחיל', W / 2, H / 2 + 15);
+  }
+  if (gameState === 'paused') {
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#fff';
+    ctx.font = '500 24px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('מושהה — לחץ Space להמשך', W / 2, H / 2);
+  }
+  if (gameState === 'win') {
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#EF9F27';
+    ctx.font = '500 36px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('ניצחת!', W / 2, H / 2 - 20);
+    ctx.fillStyle = '#fff';
+    ctx.font = '16px sans-serif';
+    ctx.fillText('לחץ Space לשחק שוב', W / 2, H / 2 + 20);
+  }
+}
+
+function gameLoop() {
+  if (gameState === 'playing') {
+    movePaddle();
+    moveBalls();
+    if (blocks.every(b => !b.alive)) gameState = 'win';
+  }
+  draw();
+  requestAnimationFrame(gameLoop);
+}
+
+document.addEventListener('keydown', e => {
+  keys[e.key] = true;
+  if (e.key === ' ') {
+    e.preventDefault();
+    if (gameState === 'start' || gameState === 'win') { initGame(); gameState = 'playing'; }
+    else if (gameState === 'playing') gameState = 'paused';
+    else if (gameState === 'paused') gameState = 'playing';
+  }
+  if (['ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
+});
+document.addEventListener('keyup', e => { keys[e.key] = false; });
+
+initGame();
+gameLoop();
+</script>
+</body>
+</html>
